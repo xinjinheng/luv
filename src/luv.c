@@ -50,6 +50,10 @@
 #include "udp.c"
 #include "util.c"
 #include "work.c"
+#include "distributed_transaction.c"
+
+// 初始化分布式事务模块
+static void luv_distributed_transaction_init(lua_State* L);
 
 static const luaL_Reg luv_functions[] = {
   // loop.c
@@ -94,6 +98,9 @@ static const luaL_Reg luv_functions[] = {
   {"timer_again", luv_timer_again},
   {"timer_set_repeat", luv_timer_set_repeat},
   {"timer_get_repeat", luv_timer_get_repeat},
+
+  // distributed_transaction.c
+  {"new_transaction", luv_new_transaction},
 #if LUV_UV_VERSION_GEQ(1, 40, 0)
   {"timer_get_due_in", luv_timer_get_due_in},
 #endif
@@ -929,6 +936,7 @@ LUALIB_API int luaopen_luv (lua_State* L) {
   luv_thread_init(L);
   luv_synch_init(L);
   luv_work_init(L);
+  luv_distributed_transaction_init(L);
 
   luv_constants(L);
   lua_setfield(L, -2, "constants");
