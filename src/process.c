@@ -32,6 +32,13 @@ static uv_process_t* luv_check_process(lua_State* L, int index) {
 static void exit_cb(uv_process_t* handle, int64_t exit_status, int term_signal) {
   luv_handle_t* data = (luv_handle_t*)handle->data;
   lua_State* L = data->ctx->L;
+  
+  // 取消超时定时器（如果存在）
+  if (data->timeout) {
+    luv_cancel_timeout(L, data->timeout);
+    data->timeout = NULL;
+  }
+  
   lua_pushinteger(L, exit_status);
   lua_pushinteger(L, term_signal);
   luv_call_callback(L, data, LUV_EXIT, 2);
@@ -86,6 +93,7 @@ static int luv_spawn(lua_State* L) {
   size_t i, len = 0;
   int ret;
   luv_ctx_t* ctx = luv_context(L);
+  int timeout = 0;
 
   memset(&options, 0, sizeof(options));
   options.exit_cb = exit_cb;
@@ -94,6 +102,13 @@ static int luv_spawn(lua_State* L) {
 
   // Make sure the 2nd argument is a table
   luaL_checktype(L, 2, LUA_TTABLE);
+  
+  // 解析超时参数（向后兼容）
+  lua_getfield(L, 2, "timeout");
+  if (lua_type(L, -1) == LUA_TNUMBER) {
+    timeout = lua_tointeger(L, -1);
+  }
+  lua_pop(L, 1);
 
   // get the args list
   lua_getfield(L, 2, "args");
@@ -295,6 +310,13 @@ static int luv_spawn(lua_State* L) {
     uv_close((uv_handle_t*)handle, luv_spawn_close_cb);
     return luv_error(L, ret);
   }
+  
+  // 设置超时定时器
+  if (timeout > 0) {
+    luv_handle_t* lhandle = (luv_handle_t*)handle->data;
+    lhandle->timeout = luv_create_timeout(L, timeout, (uv_handle_t*)handle, NULL);
+  }
+  
   lua_pushinteger(L, handle->pid);
   return 2;
 }

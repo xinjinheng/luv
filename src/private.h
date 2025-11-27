@@ -12,6 +12,94 @@
 #include "luv.h"
 #include "util.h"
 
+/* 条件编译开关 */
+#ifndef LUV_ENABLE_STRICT_CHECKS
+#define LUV_ENABLE_STRICT_CHECKS 1
+#endif
+
+#ifndef LUV_DEBUG
+#define LUV_DEBUG 0
+#endif
+
+/* 新增错误码定义 */
+#define UV_EINVAL_HANDLE (UV__ERRNO_MAX + 1)  /* 无效的句柄 */
+#define UV_ETIMEDOUT_NET (UV__ERRNO_MAX + 2)  /* 网络操作超时 */
+#define UV_ENULLPTR      (UV__ERRNO_MAX + 3)  /* 空指针引用 */
+#define UV_ELEAK         (UV__ERRNO_MAX + 4)  /* 资源泄漏 */
+
+/* 魔数定义 */
+#define LUV_HANDLE_MAGIC 0x4C555648  /* 'LUVH' */
+#define LUV_REQ_MAGIC    0x4C555652  /* 'LUVR' */
+
+/* 超时相关定义 */
+#ifndef LUV_DEFAULT_NETWORK_TIMEOUT
+#define LUV_DEFAULT_NETWORK_TIMEOUT 30000  /* 默认30秒 */
+#endif
+
+/* 资源泄漏检测结构 */
+#if LUV_DEBUG
+typedef struct {
+  uv_handle_t* handle;
+  uv_handle_type type;
+  uint64_t create_time;
+  char* operation_trace;
+  int ref_count;
+} luv_leak_detector_entry_t;
+
+typedef struct {
+  luv_leak_detector_entry_t* entries;
+  size_t count;
+  size_t capacity;
+} luv_leak_detector_t;
+
+/* 全局泄漏检测器 */
+extern luv_leak_detector_t* luv_global_leak_detector;
+#endif
+
+/* 超时控制结构 */
+typedef struct {
+  uv_timer_t timer;
+  uv_req_t* req;
+  uv_handle_t* handle;
+  int timed_out;
+} luv_timeout_t;
+
+/* 空指针防护和魔数校验函数 */
+#if LUV_ENABLE_STRICT_CHECKS
+static int luv_validate_handle(lua_State* L, uv_handle_t* handle);
+static int luv_validate_req(lua_State* L, uv_req_t* req);
+static void luv_set_handle_magic(luv_handle_t* data);
+static void luv_set_req_magic(luv_req_t* data);
+#endif
+
+/* 超时管理函数 */
+static luv_timeout_t* luv_create_timeout(uv_loop_t* loop, uv_req_t* req, uv_handle_t* handle, uint64_t timeout);
+static void luv_timeout_cb(uv_timer_t* timer);
+static void luv_cancel_timeout(luv_timeout_t* timeout);
+
+/* 线程池资源控制函数 */
+void luv_set_thread_pool_max_size(int size);
+int luv_get_current_thread_count();
+
+/* 资源泄漏检测函数 */
+#if LUV_DEBUG
+static void luv_leak_detector_init(void);
+static void luv_leak_detector_cleanup(void);
+static void luv_leak_detector_add(uv_handle_t* handle);
+static void luv_leak_detector_remove(uv_handle_t* handle);
+static void luv_leak_detector_increment_ref(uv_handle_t* handle);
+static void luv_leak_detector_decrement_ref(uv_handle_t* handle);
+static int luv_debug_list_handles(lua_State* L);
+static int luv_debug_check_leaks(lua_State* L);
+#endif
+
+/* 错误处理增强函数 */
+static int luv_error_with_stack(lua_State* L, int status, const char* file, int line);
+#define luv_error(L, status) luv_error_with_stack(L, status, __FILE__, __LINE__)
+
+/* 内存分配重试函数 */
+static void* luv_malloc_with_retry(size_t size, int max_retries);
+
 #if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"

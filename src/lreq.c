@@ -15,6 +15,30 @@
  *
  */
 #include "private.h"
+#include "util.h"
+
+#if LUV_ENABLE_STRICT_CHECKS
+static int luv_validate_req(lua_State* L, uv_req_t* req) {
+  if (req == NULL) {
+    return luv_error(L, UV_ENULLPTR);
+  }
+  
+  luv_req_t* data = (luv_req_t*)req->data;
+  if (data == NULL) {
+    return luv_error(L, UV_EINVAL_HANDLE);
+  }
+  
+  if (data->magic != LUV_REQ_MAGIC) {
+    return luv_error(L, UV_EINVAL_HANDLE);
+  }
+  
+  return 0;
+}
+
+static void luv_set_req_magic(luv_req_t* data) {
+  data->magic = LUV_REQ_MAGIC;
+}
+#endif
 
 
 static int luv_check_continuation(lua_State* L, int index) {
@@ -31,8 +55,14 @@ static luv_req_t* luv_setup_req_with_mt(lua_State* L, luv_ctx_t* ctx, int cb_ref
 
   luaL_checktype(L, -1, LUA_TUSERDATA);
 
-  data = (luv_req_t*)malloc(sizeof(*data));
+  /* 使用内存分配重试函数 */
+  data = (luv_req_t*)luv_malloc_with_retry(sizeof(*data), 3);
   if (!data) luaL_error(L, "Problem allocating luv request");
+  
+  /* 设置魔数 */
+  #if LUV_ENABLE_STRICT_CHECKS
+  luv_set_req_magic(data);
+  #endif
 
   luaL_getmetatable(L, mt_name);
   lua_setmetatable(L, -2);
@@ -43,6 +73,7 @@ static luv_req_t* luv_setup_req_with_mt(lua_State* L, luv_ctx_t* ctx, int cb_ref
   data->data_ref = LUA_NOREF;
   data->ctx = ctx;
   data->data = NULL;
+  data->timeout = NULL;
 
   return data;
 }

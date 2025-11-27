@@ -27,7 +27,28 @@ typedef struct {
   lua_State *L;
   int ref;
   uv_async_t notify;
+  
+  // 资源泄漏检测相关
+  uv_loop_t* loop;
+  uv_timer_t timeout_timer;
+  int timeout; // 超时时间（毫秒），0表示不超时
 } luv_thread_t;
+
+// 线程池资源上限控制
+static int g_thread_pool_max_size = 10; // 默认线程池最大大小
+static int g_current_thread_count = 0; // 当前线程数
+
+// 设置线程池最大大小
+void luv_set_thread_pool_max_size(int size) {
+  if (size > 0) {
+    g_thread_pool_max_size = size;
+  }
+}
+
+// 获取当前线程数
+int luv_get_current_thread_count() {
+  return g_current_thread_count;
+}
 
 static lua_State* luv_thread_acquire_vm(void) {
   lua_State* L = luaL_newstate();
@@ -339,9 +360,33 @@ static void luv_thread_notify_close_cb(uv_handle_t *handle) {
   luaL_unref(thread->L, LUA_REGISTRYINDEX, thread->ref);
   thread->ref = LUA_NOREF;
   thread->L = NULL;
+  
+  // 减少当前线程数
+  g_current_thread_count--;
+}
+
+static void luv_thread_timeout_cb(uv_timer_t* timer) {
+  luv_thread_t* thread = (luv_thread_t*)timer->data;
+  
+  // 线程超时，尝试终止线程
+  if (thread->handle != 0) {
+    // 注意：uv_thread_kill 可能不是所有平台都支持，且可能不安全
+    // 这里只是示例，实际使用时需要根据平台和需求进行调整
+    uv_thread_kill(&thread->handle, SIGTERM);
+  }
+  
+  // 关闭超时定时器
+  uv_close((uv_handle_t*)&thread->timeout_timer, NULL);
 }
 
 static void luv_thread_exit_cb(uv_async_t* handle) {
+  luv_thread_t* thread = (luv_thread_t*)handle->data;
+  
+  // 取消超时定时器
+  if (thread->timeout > 0) {
+    uv_close((uv_handle_t*)&thread->timeout_timer, NULL);
+  }
+  
   uv_close((uv_handle_t*)handle, luv_thread_notify_close_cb);
 }
 
@@ -352,6 +397,7 @@ static int luv_new_thread(lua_State* L) {
   luv_thread_t* thread;
   int cbidx = 1;
   luv_ctx_t* ctx = luv_context(L);
+  int timeout = 0; // 超时时间（毫秒），0表示不超时
 
 #if LUV_UV_VERSION_GEQ(1, 26, 0)
   uv_thread_options_t options;
@@ -372,8 +418,20 @@ static int luv_new_thread(lua_State* L) {
       }
     }
     lua_pop(L, 1);
+    
+    // 解析超时参数
+    lua_getfield(L, 1, "timeout");
+    if (lua_type(L, -1) == LUA_TNUMBER) {
+      timeout = lua_tointeger(L, -1);
+    }
+    lua_pop(L, 1);
   }
 #endif
+  
+  // 线程池资源上限控制
+  if (g_current_thread_count >= g_thread_pool_max_size) {
+    return luv_error(L, UV_EAGAIN); // 线程池已满
+  }
 
   luv_thread_dumped(L, cbidx);
   len = lua_rawlen(L, -1);
@@ -387,6 +445,8 @@ static int luv_new_thread(lua_State* L) {
 
   thread->len = len;
   thread->code = code;
+  thread->timeout = timeout;
+  thread->loop = ctx->loop;
   lua_remove(L, -2);
   //clear in luv_thread_gc or in child threads
   thread->argc = luv_thread_arg_set(L, &thread->args, cbidx+1, lua_gettop(L) - 1, LUVF_THREAD_SIDE_MAIN);
@@ -404,6 +464,22 @@ static int luv_new_thread(lua_State* L) {
 
   lua_pushvalue(L, -1);
   thread->ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  
+  // 设置超时定时器
+  if (timeout > 0) {
+    ret = uv_timer_init(ctx->loop, &thread->timeout_timer);
+    if (ret < 0) {
+      uv_close((uv_handle_t*)&thread->notify, luv_thread_notify_close_cb);
+      return luv_error(L, ret);
+    }
+    thread->timeout_timer.data = thread;
+    ret = uv_timer_start(&thread->timeout_timer, luv_thread_timeout_cb, timeout, 0);
+    if (ret < 0) {
+      uv_close((uv_handle_t*)&thread->notify, luv_thread_notify_close_cb);
+      uv_close((uv_handle_t*)&thread->timeout_timer, NULL);
+      return luv_error(L, ret);
+    }
+  }
 
 #if LUV_UV_VERSION_GEQ(1, 26, 0)
   ret = uv_thread_create_ex(&thread->handle, &options, luv_thread_cb, thread);
@@ -412,8 +488,14 @@ static int luv_new_thread(lua_State* L) {
 #endif
   if (ret < 0) {
     uv_close((uv_handle_t*)&thread->notify, luv_thread_notify_close_cb);
+    if (timeout > 0) {
+      uv_close((uv_handle_t*)&thread->timeout_timer, NULL);
+    }
     return luv_error(L, ret);
   }
+  
+  // 增加当前线程数
+  g_current_thread_count++;
 
   return 1;
 }

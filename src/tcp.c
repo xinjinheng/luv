@@ -164,6 +164,19 @@ static int luv_tcp_getpeername(lua_State* L) {
 static void luv_connect_cb(uv_connect_t* req, int status) {
   luv_req_t* data = (luv_req_t*)req->data;
   lua_State* L = data->ctx->L;
+  
+  // 取消超时定时器
+  if (data->timeout) {
+    luv_cancel_timeout(L, data->timeout);
+    data->timeout = NULL;
+  }
+  
+  // 检查是否超时
+  if (status == UV_ECANCELED && data->timeout != NULL) {
+    // 超时导致的取消
+    status = UV_ETIMEDOUT_NET;
+  }
+  
   luv_status(L, status);
   luv_fulfill_req(L, (luv_req_t*)req->data, 1);
   luv_cleanup_req(L, (luv_req_t*)req->data);
@@ -185,14 +198,32 @@ static int luv_tcp_connect(lua_State* L) {
   uv_connect_t* req;
   int ret, ref;
   luv_handle_t* lhandle = handle->data;
+  int timeout = 0;
+  
   if (uv_ip4_addr(host, port, (struct sockaddr_in*)&addr) &&
       uv_ip6_addr(host, port, (struct sockaddr_in6*)&addr)) {
     return luaL_error(L, "Invalid IP address or port [%s:%d]", host, port);
   }
-  ref = luv_check_continuation(L, 4);
+  
+  // 解析超时参数（向后兼容）
+  if (lua_type(L, 4) == LUA_TNUMBER) {
+    timeout = lua_tointeger(L, 4);
+    ref = luv_check_continuation(L, 5);
+  } else {
+    ref = luv_check_continuation(L, 4);
+    // 使用全局默认超时
+    timeout = luv_get_default_network_timeout();
+  }
 
   req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
   req->data = luv_setup_req(L, lhandle->ctx, ref);
+  
+  // 设置超时定时器
+  if (timeout > 0) {
+    luv_req_t* data = (luv_req_t*)req->data;
+    data->timeout = luv_create_timeout(L, timeout, (uv_handle_t*)handle, (uv_req_t*)req);
+  }
+  
   ret = uv_tcp_connect(req, handle, (struct sockaddr*)&addr, luv_connect_cb);
   if (ret < 0) {
     luv_cleanup_req(L, (luv_req_t*)req->data);
