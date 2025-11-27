@@ -28,11 +28,41 @@ static int luv_check_continuation(lua_State* L, int index) {
 // The uv_req_t is assumed to be at the top of the stack
 static luv_req_t* luv_setup_req_with_mt(lua_State* L, luv_ctx_t* ctx, int cb_ref, const char* mt_name) {
   luv_req_t* data;
+  int retry = 3;
 
   luaL_checktype(L, -1, LUA_TUSERDATA);
 
-  data = (luv_req_t*)malloc(sizeof(*data));
-  if (!data) luaL_error(L, "Problem allocating luv request");
+  // Retry memory allocation on failure
+  while (retry--) {
+    data = (luv_req_t*)malloc(sizeof(*data));
+    if (data) break;
+    // Small delay before retry
+    #if defined(_WIN32)
+    Sleep(10);
+    #else
+    usleep(10000);
+    #endif
+  }
+  if (!data) luaL_error(L, "Problem allocating luv request after multiple retries");
+
+  // Initialize magic number for validation
+  data->magic = LUV_REQ_MAGIC;
+  #if LUV_DEBUG
+  // Try to determine request type from userdata
+  void* req_ptr = lua_touserdata(L, -1);
+  if (req_ptr) {
+    uv_req_t* uv_req = *(uv_req_t**)req_ptr;
+    if (uv_req) {
+      data->type = uv_req->type;
+    }
+  }
+  data->create_time = uv_hrtime() / 1000000; // Convert to milliseconds
+  #endif
+  #if LUV_ENABLE_STRICT_CHECKS
+  data->timeout_timer = NULL;
+  data->timeout_ms = 0;
+  data->associated_handle = NULL;
+  #endif
 
   luaL_getmetatable(L, mt_name);
   lua_setmetatable(L, -2);
@@ -69,14 +99,16 @@ static void luv_fulfill_req(lua_State* L, luv_req_t* data, int nargs) {
 
 static void luv_cleanup_req(lua_State* L, luv_req_t* data) {
   int i;
+  // Mark request as dead to prevent use after free
+  data->magic = LUV_MAGIC_DEAD;
+  
   luaL_unref(L, LUA_REGISTRYINDEX, data->req_ref);
   luaL_unref(L, LUA_REGISTRYINDEX, data->callback_ref);
   if (data->data_ref == LUV_REQ_MULTIREF) {
     for (i = 0; ((int*)(data->data))[i] != LUA_NOREF; i++) {
       luaL_unref(L, LUA_REGISTRYINDEX, ((int*)(data->data))[i]);
     }
-  }
-  else
+  } else
     luaL_unref(L, LUA_REGISTRYINDEX, data->data_ref);
   free(data->data);
   free(data);

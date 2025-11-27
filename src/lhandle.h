@@ -43,11 +43,20 @@ typedef void (*luv_handle_extra_gc) (void* ptr);
 
 /* Ref for userdata and event callbacks */
 typedef struct {
+  int magic;                       /* Magic number for validation */
   int ref;
   int callbacks[2];
   luv_ctx_t* ctx;
   void* extra;
   luv_handle_extra_gc extra_gc;
+  #if LUV_DEBUG
+  uv_handle_type type;             /* Handle type for debugging */
+  uint64_t create_time;            /* Creation time in milliseconds */
+  #endif
+  #if LUV_ENABLE_STRICT_CHECKS
+  uv_timer_t* timeout_timer;       /* Timer for network operation timeouts */
+  uint64_t timeout_ms;             /* Timeout value in milliseconds */
+  #endif
 } luv_handle_t;
 
 #endif

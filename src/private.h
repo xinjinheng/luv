@@ -12,6 +12,30 @@
 #include "luv.h"
 #include "util.h"
 
+/* LUV specific error codes */
+#define UV_ENULLPTR (-1000)          /* Null pointer dereference */
+#define UV_EINVAL_HANDLE (-1001)      /* Invalid handle (closed or corrupted) */
+#define UV_ETIMEDOUT_NET (-1002)      /* Network operation timed out */
+#define UV_ELEAK_DETECTED (-1003)     /* Resource leak detected */
+
+/* LUV configuration macros */
+#ifndef LUV_ENABLE_STRICT_CHECKS
+#define LUV_ENABLE_STRICT_CHECKS 1
+#endif
+
+#ifndef LUV_DEBUG
+#define LUV_DEBUG 0
+#endif
+
+#ifndef LUV_NETWORK_TIMEOUT
+#define LUV_NETWORK_TIMEOUT 30000     /* Default network timeout in milliseconds */
+#endif
+
+/* Magic numbers for handle/req validation */
+#define LUV_HANDLE_MAGIC 0xDEADBEEF
+#define LUV_REQ_MAGIC 0xBEEFDEAD
+#define LUV_MAGIC_DEAD 0xDEADDEAD
+
 #if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
@@ -97,6 +121,15 @@ static int luv_result(lua_State* L, int status);
 // Push the error name onto the stack if status is an error code,
 // or push nil onto the stack if it's not an error code
 static void luv_status(lua_State* L, int status);
+
+/* Validation functions */
+#if LUV_ENABLE_STRICT_CHECKS
+static int luv_validate_handle(lua_State* L, luv_handle_t* handle, const char* operation);
+static int luv_validate_req(lua_State* L, luv_req_t* req, const char* operation);
+#else
+#define luv_validate_handle(L, handle, operation) (0)
+#define luv_validate_req(L, req, operation) (0)
+#endif
 
 // Return true if the object is a function or a callable table
 static int luv_is_callable(lua_State* L, int index);

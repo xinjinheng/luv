@@ -20,6 +20,7 @@ static luv_handle_t* luv_setup_handle(lua_State* L, luv_ctx_t* ctx) {
   luv_handle_t* data;
   const uv_handle_t* handle;
   void *udata;
+  int retry = 3;
 
   if (!(udata = lua_touserdata(L, -1))) {
     luaL_error(L, "NULL userdata");
@@ -28,8 +29,29 @@ static luv_handle_t* luv_setup_handle(lua_State* L, luv_ctx_t* ctx) {
   handle = *(uv_handle_t**)udata;
   luaL_checktype(L, -1, LUA_TUSERDATA);
 
-  data = (luv_handle_t*)malloc(sizeof(*data));
-  if (!data) luaL_error(L, "Can't allocate luv handle");
+  // Retry memory allocation on failure
+  while (retry--) {
+    data = (luv_handle_t*)malloc(sizeof(*data));
+    if (data) break;
+    // Small delay before retry
+    #if defined(_WIN32)
+    Sleep(10);
+    #else
+    usleep(10000);
+    #endif
+  }
+  if (!data) luaL_error(L, "Can't allocate luv handle after multiple retries");
+
+  // Initialize magic number for validation
+  data->magic = LUV_HANDLE_MAGIC;
+  #if LUV_DEBUG
+  data->type = handle->type;
+  data->create_time = uv_hrtime() / 1000000; // Convert to milliseconds
+  #endif
+  #if LUV_ENABLE_STRICT_CHECKS
+  data->timeout_timer = NULL;
+  data->timeout_ms = 0;
+  #endif
 
   #define XX(uc, lc) case UV_##uc: \
     luaL_getmetatable(L, "uv_"#lc); \
@@ -114,6 +136,8 @@ static void luv_unref_handle(lua_State* L, luv_handle_t* data) {
   data->ref = LUA_NOREF;
   luaL_unref(L, LUA_REGISTRYINDEX, data->callbacks[0]);
   luaL_unref(L, LUA_REGISTRYINDEX, data->callbacks[1]);
+  // Mark handle as dead to prevent use after free
+  data->magic = LUV_MAGIC_DEAD;
 }
 
 static void luv_find_handle(lua_State* L, luv_handle_t* data) {
