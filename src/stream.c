@@ -145,9 +145,19 @@ static int luv_read_stop(lua_State* L) {
 static void luv_write_cb(uv_write_t* req, int status) {
   luv_req_t* data = (luv_req_t*)req->data;
   lua_State* L = data->ctx->L;
+  
+  #if LUV_ENABLE_STRICT_CHECKS
+  // Clean up timeout timer if it was created
+  if (data->timeout_timer) {
+    uv_close((uv_handle_t*)data->timeout_timer, NULL);
+    free(data->timeout_timer);
+    data->timeout_timer = NULL;
+  }
+  #endif
+  
   luv_status(L, status);
-  luv_fulfill_req(L, (luv_req_t*)req->data, 1);
-  luv_cleanup_req(L, (luv_req_t*)req->data);
+  luv_fulfill_req(L, data, 1);
+  luv_cleanup_req(L, data);
   req->data = NULL;
 }
 
@@ -157,14 +167,32 @@ static int luv_write(lua_State* L) {
   uv_write_t* req;
   int ret, ref;
   ref = luv_check_continuation(L, 3);
+  uint64_t timeout_ms = luaL_optinteger(L, 4, 0);
   req = (uv_write_t *)lua_newuserdata(L, uv_req_size(UV_WRITE));
-  req->data = (luv_req_t*)luv_setup_req(L, ctx, ref);
+  luv_req_t* req_data = (luv_req_t*)luv_setup_req(L, ctx, ref);
+  req->data = req_data;
   size_t count;
-  uv_buf_t* bufs = luv_check_bufs(L, 2, &count, (luv_req_t*)req->data);
+  uv_buf_t* bufs = luv_check_bufs(L, 2, &count, req_data);
+  
+  #if LUV_ENABLE_STRICT_CHECKS
+  // Set up timeout if specified
+  if (timeout_ms > 0) {
+    luv_set_timeout(L, req_data, timeout_ms);
+  }
+  #endif
+  
   ret = uv_write(req, handle, bufs, count, luv_write_cb);
   free(bufs);
   if (ret < 0) {
-    luv_cleanup_req(L, (luv_req_t*)req->data);
+    #if LUV_ENABLE_STRICT_CHECKS
+    // Clean up timeout timer if it was created
+    if (timeout_ms > 0 && req_data->timeout_timer) {
+      uv_close((uv_handle_t*)req_data->timeout_timer, NULL);
+      free(req_data->timeout_timer);
+      req_data->timeout_timer = NULL;
+    }
+    #endif
+    luv_cleanup_req(L, req_data);
     lua_pop(L, 1);
     return luv_error(L, ret);
   }

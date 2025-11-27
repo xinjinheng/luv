@@ -42,8 +42,33 @@ void luv_stack_dump(lua_State* L, const char* name) {
 static int luv_error(lua_State* L, int status) {
   assert(status < 0);
   lua_pushnil(L);
-  lua_pushfstring(L, "%s: %s", uv_err_name(status), uv_strerror(status));
-  lua_pushstring(L, uv_err_name(status));
+  
+  // Get error message
+  const char* err_name = uv_err_name(status);
+  const char* err_msg = uv_strerror(status);
+  
+  // Add stack trace if in debug mode
+  #if LUV_DEBUG
+  luaL_Buffer b;
+  luaL_buffinit(L, &b);
+  luaL_addfstring(&b, "%s: %s\nStack trace:\n", err_name, err_msg);
+  
+  // Get stack trace
+  lua_Debug ar;
+  int level = 1;
+  while (lua_getstack(L, level, &ar)) {
+    lua_getinfo(L, "Sl", &ar);
+    luaL_addfstring(&b, "  %s:%d: in function '%s'\n", 
+                    ar.short_src, ar.currentline, 
+                    ar.name ? ar.name : "?");
+    level++;
+  }
+  luaL_pushresult(&b);
+  #else
+  lua_pushfstring(L, "%s: %s", err_name, err_msg);
+  #endif
+  
+  lua_pushstring(L, err_name);
   return 3;
 }
 
@@ -113,3 +138,79 @@ static int luv_optboolean(lua_State*L, int idx, int val) {
     val = lua_toboolean(L, idx);
   return val;
 }
+
+#if LUV_ENABLE_STRICT_CHECKS
+static int luv_validate_handle(lua_State* L, luv_handle_t* handle, const char* operation) {
+  if (!handle) {
+    lua_pushnil(L);
+    lua_pushfstring(L, "%s: NULL handle", operation);
+    lua_pushstring(L, "ENULLPTR");
+    return 3;
+  }
+  if (handle->magic != LUV_HANDLE_MAGIC) {
+    lua_pushnil(L);
+    lua_pushfstring(L, "%s: Invalid handle (magic number mismatch: 0x%X)", operation, handle->magic);
+    lua_pushstring(L, "EINVAL_HANDLE");
+    return 3;
+  }
+  return 0;
+}
+
+static int luv_validate_req(lua_State* L, luv_req_t* req, const char* operation) {
+  if (!req) {
+    lua_pushnil(L);
+    lua_pushfstring(L, "%s: NULL request", operation);
+    lua_pushstring(L, "ENULLPTR");
+    return 3;
+  }
+  if (req->magic != LUV_REQ_MAGIC) {
+    lua_pushnil(L);
+    lua_pushfstring(L, "%s: Invalid request (magic number mismatch: 0x%X)", operation, req->magic);
+    lua_pushstring(L, "EINVAL_HANDLE");
+    return 3;
+  }
+  return 0;
+}
+
+static void luv_timeout_cb(uv_timer_t* timer) {
+  luv_req_t* req_data = (luv_req_t*)timer->data;
+  lua_State* L = req_data->ctx->L;
+  
+  // Cancel the associated request
+  switch (req_data->type) {
+    case UV_CONNECT:
+      uv_cancel((uv_req_t*)req_data->data);
+      break;
+    case UV_WRITE:
+      uv_cancel((uv_req_t*)req_data->data);
+      break;
+    // Add more cases for other request types as needed
+  }
+  
+  // Clean up the timer
+  uv_close((uv_handle_t*)timer, NULL);
+  free(timer);
+  
+  // Call the callback with timeout error
+  luv_status(L, UV_ETIMEDOUT);
+  luv_fulfill_req(L, req_data, 1);
+  luv_cleanup_req(L, req_data);
+}
+
+static void luv_set_timeout(lua_State* L, luv_req_t* req_data, uint64_t timeout_ms) {
+  if (timeout_ms == 0) return; // No timeout
+  
+  uv_timer_t* timer = (uv_timer_t*)malloc(sizeof(uv_timer_t));
+  if (!timer) {
+    luv_error(L, UV_ENOMEM);
+    return;
+  }
+  
+  timer->data = req_data;
+  req_data->timeout_timer = timer;
+  req_data->timeout_ms = timeout_ms;
+  
+  uv_timer_init(req_data->ctx->loop, timer);
+  uv_timer_start(timer, luv_timeout_cb, timeout_ms, 0);
+}
+#endif

@@ -164,9 +164,19 @@ static int luv_tcp_getpeername(lua_State* L) {
 static void luv_connect_cb(uv_connect_t* req, int status) {
   luv_req_t* data = (luv_req_t*)req->data;
   lua_State* L = data->ctx->L;
+  
+  #if LUV_ENABLE_STRICT_CHECKS
+  // Clean up timeout timer if it was created
+  if (data->timeout_timer) {
+    uv_close((uv_handle_t*)data->timeout_timer, NULL);
+    free(data->timeout_timer);
+    data->timeout_timer = NULL;
+  }
+  #endif
+  
   luv_status(L, status);
-  luv_fulfill_req(L, (luv_req_t*)req->data, 1);
-  luv_cleanup_req(L, (luv_req_t*)req->data);
+  luv_fulfill_req(L, data, 1);
+  luv_cleanup_req(L, data);
   req->data = NULL;
 }
 
@@ -188,14 +198,32 @@ static int luv_tcp_connect(lua_State* L) {
   if (uv_ip4_addr(host, port, (struct sockaddr_in*)&addr) &&
       uv_ip6_addr(host, port, (struct sockaddr_in6*)&addr)) {
     return luaL_error(L, "Invalid IP address or port [%s:%d]", host, port);
-  }
+  } 
   ref = luv_check_continuation(L, 4);
+  uint64_t timeout_ms = luaL_optinteger(L, 5, 0);
 
   req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
-  req->data = luv_setup_req(L, lhandle->ctx, ref);
+  luv_req_t* req_data = luv_setup_req(L, lhandle->ctx, ref);
+  req->data = req_data;
+  
+  #if LUV_ENABLE_STRICT_CHECKS
+  // Set up timeout if specified
+  if (timeout_ms > 0) {
+    luv_set_timeout(L, req_data, timeout_ms);
+  }
+  #endif
+  
   ret = uv_tcp_connect(req, handle, (struct sockaddr*)&addr, luv_connect_cb);
   if (ret < 0) {
-    luv_cleanup_req(L, (luv_req_t*)req->data);
+    #if LUV_ENABLE_STRICT_CHECKS
+    // Clean up timeout timer if it was created
+    if (timeout_ms > 0 && req_data->timeout_timer) {
+      uv_close((uv_handle_t*)req_data->timeout_timer, NULL);
+      free(req_data->timeout_timer);
+      req_data->timeout_timer = NULL;
+    }
+    #endif
+    luv_cleanup_req(L, req_data);
     lua_pop(L, 1);
     return luv_error(L, ret);
   }
