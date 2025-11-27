@@ -51,7 +51,16 @@
 #include "util.c"
 #include "work.c"
 
+
+
 static const luaL_Reg luv_functions[] = {
+  // 线程池资源控制
+  {"set_thread_pool_max_size", luv_set_thread_pool_max_size},
+  {"get_current_thread_count", luv_get_current_thread_count},
+  
+  // 调试接口
+  {"debug_list_handles", luv_debug_list_handles},
+  {"debug_check_leaks", luv_debug_check_leaks},
   // loop.c
   {"loop_close", luv_loop_close},
   {"run", luv_run},

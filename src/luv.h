@@ -71,6 +71,17 @@
 #define LUVF_CALLBACK_NOTRACEBACK  0x02       // Don't traceback when error
 #define LUVF_CALLBACK_NOERRMSG     0x04       // Don't output err message
 
+// luv 特有错误码定义
+#define UV_EINVAL_HANDLE (UV__ERRNO_MAX + 1)  /* 无效的句柄 */
+#define UV_ETIMEDOUT_NET (UV__ERRNO_MAX + 2)  /* 网络操作超时 */
+#define UV_ENULLPTR      (UV__ERRNO_MAX + 3)  /* 空指针引用 */
+#define UV_ELEAK         (UV__ERRNO_MAX + 4)  /* 资源泄漏 */
+
+// 超时相关定义
+#ifndef LUV_DEFAULT_NETWORK_TIMEOUT
+#define LUV_DEFAULT_NETWORK_TIMEOUT 30000  /* 默认30秒 */
+#endif
+
 /* Prototype of external callback routine.
  * The caller and the implementer exchanges data by the lua vm stack.
  * The caller push a lua function and nargs values onto the stack, then call it.
@@ -156,5 +167,13 @@ LUALIB_API int luaopen_luv (lua_State *L);
 typedef lua_State* (*luv_acquire_vm)(void);
 typedef void (*luv_release_vm)(lua_State* L);
 LUALIB_API void luv_set_thread_cb(luv_acquire_vm acquire, luv_release_vm release);
+
+// 线程池资源控制函数
+LUALIB_API void luv_set_thread_pool_max_size(int size);
+LUALIB_API int luv_get_current_thread_count();
+
+// 调试接口
+LUALIB_API int luv_debug_list_handles(lua_State* L);
+LUALIB_API int luv_debug_check_leaks(lua_State* L);
 
 #endif

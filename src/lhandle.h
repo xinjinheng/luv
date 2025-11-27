@@ -43,11 +43,13 @@ typedef void (*luv_handle_extra_gc) (void* ptr);
 
 /* Ref for userdata and event callbacks */
 typedef struct {
+  int magic;  /* 魔数，用于验证句柄有效性 */
   int ref;
   int callbacks[2];
   luv_ctx_t* ctx;
   void* extra;
   luv_handle_extra_gc extra_gc;
+  int ref_count;  /* 引用计数，用于资源管理 */
 } luv_handle_t;
 
 #endif

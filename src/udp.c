@@ -236,6 +236,19 @@ static int luv_udp_set_ttl(lua_State* L) {
 static void luv_udp_send_cb(uv_udp_send_t* req, int status) {
   luv_req_t* data = (luv_req_t*)req->data;
   lua_State* L = data->ctx->L;
+  
+  // 取消超时定时器
+  if (data->timeout) {
+    luv_cancel_timeout(L, data->timeout);
+    data->timeout = NULL;
+  }
+  
+  // 检查是否超时
+  if (status == UV_ECANCELED && data->timeout != NULL) {
+    // 超时导致的取消
+    status = UV_ETIMEDOUT_NET;
+  }
+  
   luv_status(L, status);
   luv_fulfill_req(L, (luv_req_t*)req->data, 1);
   luv_cleanup_req(L, (luv_req_t*)req->data);
@@ -292,10 +305,28 @@ static int luv_udp_send(lua_State* L) {
   struct sockaddr_storage addr;
   struct sockaddr* addr_ptr;
   luv_handle_t* lhandle = handle->data;
+  int timeout = 0;
+  
+  // 解析超时参数（向后兼容）
+  if (lua_type(L, 5) == LUA_TNUMBER) {
+    timeout = lua_tointeger(L, 5);
+    ref = luv_check_continuation(L, 6);
+  } else {
+    ref = luv_check_continuation(L, 5);
+    // 使用全局默认超时
+    timeout = luv_get_default_network_timeout();
+  }
+  
   addr_ptr = luv_check_addr(L, &addr, 3, 4);
-  ref = luv_check_continuation(L, 5);
   req = (uv_udp_send_t*)lua_newuserdata(L, uv_req_size(UV_UDP_SEND));
   req->data = luv_setup_req(L, lhandle->ctx, ref);
+  
+  // 设置超时定时器
+  if (timeout > 0) {
+    luv_req_t* data = (luv_req_t*)req->data;
+    data->timeout = luv_create_timeout(L, timeout, (uv_handle_t*)handle, (uv_req_t*)req);
+  }
+  
   size_t count;
   uv_buf_t* bufs = luv_check_bufs(L, 2, &count, (luv_req_t*)req->data);
   ret = uv_udp_send(req, handle, bufs, count, addr_ptr, luv_udp_send_cb);

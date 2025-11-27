@@ -27,4 +27,20 @@
 
 void luv_stack_dump(lua_State* L, const char* name);
 
+/* 错误处理增强函数 */
+const char* luv_err_name(int status);
+const char* luv_strerror(int status);
+
+/* 内存分配重试函数 */
+void* luv_malloc_with_retry(size_t size, int max_retries);
+
+/* 超时管理函数 */
+uint64_t luv_get_default_network_timeout(void);
+
+/* 资源泄漏检测函数 */
+#if LUV_DEBUG
+void luv_leak_detector_init(void);
+void luv_leak_detector_cleanup(void);
+#endif
+
 #endif

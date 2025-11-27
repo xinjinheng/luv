@@ -15,6 +15,11 @@
  *
  */
 #include "private.h"
+#include "luv.h"
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 void luv_stack_dump(lua_State* L, const char* name) {
   int i, l;
@@ -39,12 +44,87 @@ void luv_stack_dump(lua_State* L, const char* name) {
   assert(l == lua_gettop(L));
 }
 
-static int luv_error(lua_State* L, int status) {
+/* 错误处理增强函数 */
+LUALIB_API const char* luv_err_name(int status) {
+  switch (status) {
+    case UV_EINVAL_HANDLE:
+      return "EINVAL_HANDLE";
+    case UV_ETIMEDOUT_NET:
+      return "ETIMEDOUT_NET";
+    case UV_ENULLPTR:
+      return "ENULLPTR";
+    case UV_ELEAK:
+      return "ELEAK";
+    default:
+      return uv_err_name(status);
+  }
+}
+
+LUALIB_API const char* luv_strerror(int status) {
+  switch (status) {
+    case UV_EINVAL_HANDLE:
+      return "Invalid handle";
+    case UV_ETIMEDOUT_NET:
+      return "Network operation timed out";
+    case UV_ENULLPTR:
+      return "Null pointer reference";
+    case UV_ELEAK:
+      return "Resource leak detected";
+    default:
+      return uv_strerror(status);
+  }
+}
+
+static int luv_error_with_stack(lua_State* L, int status, const char* file, int line) {
   assert(status < 0);
   lua_pushnil(L);
-  lua_pushfstring(L, "%s: %s", uv_err_name(status), uv_strerror(status));
-  lua_pushstring(L, uv_err_name(status));
+  lua_pushfstring(L, "%s: %s (at %s:%d)", luv_err_name(status), luv_strerror(status), file, line);
+  lua_pushstring(L, luv_err_name(status));
+  
+  /* 添加调用栈信息 */
+  lua_pushstring(L, "stack");
+  lua_getglobal(L, "debug");
+  lua_getfield(L, -1, "traceback");
+  lua_remove(L, -2);
+  lua_pushstring(L, "");  /* 错误消息 */
+  lua_pushinteger(L, 2);  /* 跳过当前函数和traceback */
+  lua_call(L, 2, 1);
+  lua_settable(L, -3);
+  
   return 3;
+}
+
+/* 内存分配重试函数 */
+LUALIB_API void* luv_malloc_with_retry(size_t size, int max_retries) {
+  void* ptr = NULL;
+  int retries = 0;
+  
+  while (retries < max_retries) {
+    ptr = malloc(size);
+    if (ptr != NULL) {
+      break;
+    }
+    
+    /* 等待一段时间后重试 */
+    usleep(1000);  /* 1毫秒 */
+    retries++;
+  }
+  
+  return ptr;
+}
+
+/* 超时管理函数 */
+LUALIB_API uint64_t luv_get_default_network_timeout(void) {
+  const char* env_timeout = getenv("LUV_NETWORK_TIMEOUT");
+  if (env_timeout != NULL) {
+    char* endptr;
+    uint64_t timeout = strtoull(env_timeout, &endptr, 10);
+    if (*endptr == '\0' && timeout > 0) {
+      return timeout;
+    }
+  }
+  
+  return LUV_DEFAULT_NETWORK_TIMEOUT;
 }
 
 static int luv_result(lua_State* L, int status) {

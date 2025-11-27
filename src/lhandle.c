@@ -14,7 +14,35 @@
  *  limitations under the License.
  *
  */
-#include "lhandle.h"
+#include "private.h"
+#include "util.h"
+
+#if LUV_DEBUG
+luv_leak_detector_t* luv_global_leak_detector = NULL;
+#endif
+
+#if LUV_ENABLE_STRICT_CHECKS
+static int luv_validate_handle(lua_State* L, uv_handle_t* handle) {
+  if (handle == NULL) {
+    return luv_error(L, UV_ENULLPTR);
+  }
+  
+  luv_handle_t* data = (luv_handle_t*)handle->data;
+  if (data == NULL) {
+    return luv_error(L, UV_EINVAL_HANDLE);
+  }
+  
+  if (data->magic != LUV_HANDLE_MAGIC) {
+    return luv_error(L, UV_EINVAL_HANDLE);
+  }
+  
+  return 0;
+}
+
+static void luv_set_handle_magic(luv_handle_t* data) {
+  data->magic = LUV_HANDLE_MAGIC;
+}
+#endif
 
 static luv_handle_t* luv_setup_handle(lua_State* L, luv_ctx_t* ctx) {
   luv_handle_t* data;
@@ -28,8 +56,14 @@ static luv_handle_t* luv_setup_handle(lua_State* L, luv_ctx_t* ctx) {
   handle = *(uv_handle_t**)udata;
   luaL_checktype(L, -1, LUA_TUSERDATA);
 
-  data = (luv_handle_t*)malloc(sizeof(*data));
+  /* 使用内存分配重试函数 */
+  data = (luv_handle_t*)luv_malloc_with_retry(sizeof(*data), 3);
   if (!data) luaL_error(L, "Can't allocate luv handle");
+  
+  /* 设置魔数 */
+  #if LUV_ENABLE_STRICT_CHECKS
+  luv_set_handle_magic(data);
+  #endif
 
   #define XX(uc, lc) case UV_##uc: \
     luaL_getmetatable(L, "uv_"#lc); \
@@ -53,6 +87,12 @@ static luv_handle_t* luv_setup_handle(lua_State* L, luv_ctx_t* ctx) {
   data->ctx = ctx;
   data->extra = NULL;
   data->extra_gc = NULL;
+  data->ref_count = 1;  /* 初始引用计数为1 */
+  
+  /* 添加到资源泄漏检测器 */
+  #if LUV_DEBUG
+  luv_leak_detector_add((uv_handle_t*)handle);
+  #endif
 
   // record data in ht_ref
   lua_rawgeti(L, LUA_REGISTRYINDEX, ctx->ht_ref);

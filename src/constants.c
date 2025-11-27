@@ -381,6 +381,19 @@ static int luv_constants(lua_State* L) {
   lua_setfield(L, -2, "FS_UTIME_OMIT");
 #endif
 
+  // luv 特有错误码
+  lua_pushinteger(L, UV_EINVAL_HANDLE);
+  lua_setfield(L, -2, "EINVAL_HANDLE");
+  
+  lua_pushinteger(L, UV_ETIMEDOUT_NET);
+  lua_setfield(L, -2, "ETIMEDOUT_NET");
+  
+  lua_pushinteger(L, UV_ENULLPTR);
+  lua_setfield(L, -2, "ENULLPTR");
+  
+  lua_pushinteger(L, UV_ELEAK);
+  lua_setfield(L, -2, "ELEAK");
+
   return 1;
 }
 

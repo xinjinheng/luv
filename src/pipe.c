@@ -55,9 +55,28 @@ static int luv_pipe_connect(lua_State* L) {
   luv_ctx_t* ctx = luv_context(L);
   uv_pipe_t* handle = luv_check_pipe(L, 1);
   const char* name = luaL_checkstring(L, 2);
-  int ref = luv_check_continuation(L, 3);
+  int ref;
+  int timeout = 0;
+  
+  // 解析超时参数（向后兼容）
+  if (lua_type(L, 3) == LUA_TNUMBER) {
+    timeout = lua_tointeger(L, 3);
+    ref = luv_check_continuation(L, 4);
+  } else {
+    ref = luv_check_continuation(L, 3);
+    // 使用全局默认超时
+    timeout = luv_get_default_network_timeout();
+  }
+  
   uv_connect_t* req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
   req->data = luv_setup_req(L, ctx, ref);
+  
+  // 设置超时定时器
+  if (timeout > 0) {
+    luv_req_t* data = (luv_req_t*)req->data;
+    data->timeout = luv_create_timeout(L, timeout, (uv_handle_t*)handle, (uv_req_t*)req);
+  }
+  
   uv_pipe_connect(req, handle, name, luv_connect_cb);
   return 1;
 }
@@ -95,9 +114,28 @@ static int luv_pipe_connect2(lua_State* L) {
   uv_pipe_t* handle = luv_check_pipe(L, 1);
   const char* name = luaL_checklstring(L, 2, &namelen);
   unsigned int flags = luv_pipe_optflags(L, 3, 0);
-  int ref = luv_check_continuation(L, 4);
+  int ref;
+  int timeout = 0;
+  
+  // 解析超时参数（向后兼容）
+  if (lua_type(L, 4) == LUA_TNUMBER) {
+    timeout = lua_tointeger(L, 4);
+    ref = luv_check_continuation(L, 5);
+  } else {
+    ref = luv_check_continuation(L, 4);
+    // 使用全局默认超时
+    timeout = luv_get_default_network_timeout();
+  }
+  
   uv_connect_t* req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
   req->data = luv_setup_req(L, ctx, ref);
+  
+  // 设置超时定时器
+  if (timeout > 0) {
+    luv_req_t* data = (luv_req_t*)req->data;
+    data->timeout = luv_create_timeout(L, timeout, (uv_handle_t*)handle, (uv_req_t*)req);
+  }
+  
   int ret = uv_pipe_connect2(req, handle, name, namelen, flags, luv_connect_cb);
   if (ret < 0) {
     luv_cleanup_req(L, (luv_req_t*)req->data);
