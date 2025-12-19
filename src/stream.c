@@ -52,8 +52,7 @@ static void luv_shutdown_cb(uv_shutdown_t* req, int status) {
   luv_req_t* data = (luv_req_t*)req->data;
   lua_State* L = data->ctx->L;
   luv_status(L, status);
-  luv_fulfill_req(L, (luv_req_t*)req->data, 1);
-  luv_cleanup_req(L, (luv_req_t*)req->data);
+  luv_fulfill_req(L, (luv_req_t*)req->data, 1, 1);
   req->data = NULL;
 }
 
@@ -146,8 +145,7 @@ static void luv_write_cb(uv_write_t* req, int status) {
   luv_req_t* data = (luv_req_t*)req->data;
   lua_State* L = data->ctx->L;
   luv_status(L, status);
-  luv_fulfill_req(L, (luv_req_t*)req->data, 1);
-  luv_cleanup_req(L, (luv_req_t*)req->data);
+  luv_fulfill_req(L, (luv_req_t*)req->data, 1, 1);
   req->data = NULL;
 }
 

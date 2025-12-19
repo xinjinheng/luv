@@ -754,8 +754,9 @@ LUALIB_API int luv_cfpcall(lua_State* L, int nargs, int nresult, int flags) {
               luaL_tolstring(L, lua_absindex(L, -1), NULL));
       lua_pop(L, 1); // Remove error string pushed by luaL_tolstring()
     }
-    if ((flags & LUVF_CALLBACK_NOEXIT) == 0)
-      exit(-1);
+    // 不再默认退出程序，而是允许事件循环继续运行
+    // if ((flags & LUVF_CALLBACK_NOEXIT) == 0)
+    //   exit(-1);
     lua_pop(L, 1);
     ret = -ret;
     break;

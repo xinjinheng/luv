@@ -433,7 +433,7 @@ static void luv_fs_cb(uv_fs_t* req) {
     nargs++;
   }
   if (req->fs_type == UV_FS_SCANDIR) {
-    luv_fulfill_req(L, data, nargs);
+    luv_fulfill_req(L, data, nargs, 0);
   }
   else {
     // cleanup the uv_fs_t before the callback is called to avoid
@@ -441,8 +441,7 @@ static void luv_fs_cb(uv_fs_t* req) {
     // a fs_readdir callback, see https://github.com/luvit/luv/issues/384
     uv_fs_req_cleanup(req);
     req->data = NULL;
-    luv_fulfill_req(L, data, nargs);
-    luv_cleanup_req(L, data);
+    luv_fulfill_req(L, data, nargs, 1);
   }
 }
 

@@ -706,8 +706,7 @@ static void luv_random_cb(uv_random_t* req, int status, void* buf, size_t buflen
     nargs = 2;
   }
 
-  luv_fulfill_req(L, (luv_req_t*)req->data, nargs);
-  luv_cleanup_req(L, (luv_req_t*)req->data);
+  luv_fulfill_req(L, (luv_req_t*)req->data, nargs, 1);
   req->data = NULL;
 }
 
