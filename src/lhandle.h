@@ -42,12 +42,28 @@
 typedef void (*luv_handle_extra_gc) (void* ptr);
 
 /* Ref for userdata and event callbacks */
+/* 句柄状态枚举 */
+typedef enum {
+  LUV_HANDLE_UNINITIALIZED,
+  LUV_HANDLE_INITIALIZED,
+  LUV_HANDLE_CLOSING,
+  LUV_HANDLE_CLOSED
+} luv_handle_status_t;
+
+/* 关联请求链表节点 */
+typedef struct luv_req_node_s {
+  struct luv_req_node_s* next;
+  void* req; /* uv_req_t* */
+} luv_req_node_t;
+
 typedef struct {
   int ref;
   int callbacks[2];
   luv_ctx_t* ctx;
   void* extra;
   luv_handle_extra_gc extra_gc;
+  luv_handle_status_t status; /* 句柄状态 */
+  luv_req_node_t* requests; /* 关联的请求链表 */
 } luv_handle_t;
 
 #endif

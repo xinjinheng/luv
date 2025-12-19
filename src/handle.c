@@ -111,6 +111,8 @@ static int luv_close(lua_State* L) {
   if (!lua_isnoneornil(L, 2)) {
     luv_check_callback(L, (luv_handle_t*)handle->data, LUV_CLOSED, 2);
   }
+  // 更新自定义句柄状态为关闭中
+  ((luv_handle_t*)handle->data)->status = LUV_HANDLE_CLOSING;
   uv_close(handle, luv_close_cb);
   return 0;
 }

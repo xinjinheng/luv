@@ -19,15 +19,36 @@
 
 #include "luv.h"
 
+/* 请求状态枚举 */
+typedef enum {
+  LUV_REQ_UNINITIALIZED,
+  LUV_REQ_INITIALIZED,
+  LUV_REQ_RUNNING,
+  LUV_REQ_COMPLETED,
+  LUV_REQ_CANCELED,
+  LUV_REQ_RELEASED
+} luv_req_status_t;
+
 typedef struct {
   int req_ref; /* ref for uv_req_t's userdata */
   int callback_ref; /* ref for callback */
   int data_ref; /* ref for write data */
   luv_ctx_t* ctx; /* context for callback */
   void* data; /* extra data */
+  luv_req_status_t status; /* 请求状态 */
+  void* handle; /* 关联的句柄 uv_handle_t* */
 } luv_req_t;
 
 // This is an arbitrary value that we can assume will never be returned by luaL_ref
 #define LUV_REQ_MULTIREF (-0x1234)
+
+/* 设置请求的关联句柄 */
+void luv_set_req_handle(luv_req_t* req, void* handle);
+
+/* 设置请求状态为运行中 */
+void luv_set_req_running(luv_req_t* req);
+
+/* 设置请求状态为取消 */
+void luv_set_req_canceled(luv_req_t* req);
 
 #endif

@@ -64,6 +64,12 @@ static int luv_shutdown(lua_State* L) {
   uv_shutdown_t* req = (uv_shutdown_t*)lua_newuserdata(L, uv_req_size(UV_SHUTDOWN));
   int ret;
   req->data = luv_setup_req(L, ctx, ref);
+  
+  // 关联请求与句柄
+  luv_set_req_handle((luv_req_t*)req->data, handle);
+  // 设置请求为运行状态
+  luv_set_req_running((luv_req_t*)req->data);
+  
   ret = uv_shutdown(req, handle, luv_shutdown_cb);
   if (ret < 0) {
     luv_cleanup_req(L, (luv_req_t*)req->data);
@@ -159,6 +165,12 @@ static int luv_write(lua_State* L) {
   ref = luv_check_continuation(L, 3);
   req = (uv_write_t *)lua_newuserdata(L, uv_req_size(UV_WRITE));
   req->data = (luv_req_t*)luv_setup_req(L, ctx, ref);
+  
+  // 关联请求与句柄
+  luv_set_req_handle((luv_req_t*)req->data, handle);
+  // 设置请求为运行状态
+  luv_set_req_running((luv_req_t*)req->data);
+  
   size_t count;
   uv_buf_t* bufs = luv_check_bufs(L, 2, &count, (luv_req_t*)req->data);
   ret = uv_write(req, handle, bufs, count, luv_write_cb);
@@ -181,6 +193,12 @@ static int luv_write2(lua_State* L) {
   ref = luv_check_continuation(L, 4);
   req = (uv_write_t *)lua_newuserdata(L, uv_req_size(UV_WRITE));
   req->data = luv_setup_req(L, ctx, ref);
+  
+  // 关联请求与句柄
+  luv_set_req_handle((luv_req_t*)req->data, handle);
+  // 设置请求为运行状态
+  luv_set_req_running((luv_req_t*)req->data);
+  
   size_t count;
   uv_buf_t* bufs = luv_check_bufs(L, 2, &count, (luv_req_t*)req->data);
   ret = uv_write2(req, handle, bufs, count, send_handle, luv_write_cb);
