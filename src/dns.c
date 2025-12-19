@@ -74,8 +74,7 @@ static void luv_getaddrinfo_cb(uv_getaddrinfo_t* req, int status, struct addrinf
     luv_pushaddrinfo(L, res);
     nargs = 2;
   }
-  luv_fulfill_req(L, (luv_req_t*)req->data, nargs);
-  luv_cleanup_req(L, (luv_req_t*)req->data);
+  luv_fulfill_req(L, (luv_req_t*)req->data, nargs, 1);
   req->data = NULL;
   if (res) uv_freeaddrinfo(res);
 }
@@ -228,8 +227,7 @@ static void luv_getnameinfo_cb(uv_getnameinfo_t* req, int status, const char* ho
     nargs = 3;
   }
 
-  luv_fulfill_req(L, (luv_req_t*)req->data, nargs);
-  luv_cleanup_req(L, (luv_req_t*)req->data);
+  luv_fulfill_req(L, (luv_req_t*)req->data, nargs, 1);
   req->data = NULL;
 }
 

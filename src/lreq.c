@@ -52,7 +52,7 @@ static luv_req_t* luv_setup_req(lua_State* L, luv_ctx_t* ctx, int cb_ref) {
 }
 
 
-static void luv_fulfill_req(lua_State* L, luv_req_t* data, int nargs) {
+static void luv_fulfill_req(lua_State* L, luv_req_t* data, int nargs, int cleanup) {
   if (data->callback_ref == LUA_NOREF) {
     lua_pop(L, nargs);
   }
@@ -65,19 +65,29 @@ static void luv_fulfill_req(lua_State* L, luv_req_t* data, int nargs) {
     }
     data->ctx->cb_pcall(L, nargs, 0, 0);
   }
+  // 只有当 cleanup 为非零时才清理请求对象
+  if (cleanup) {
+    luv_cleanup_req(L, data);
+  }
 }
 
 static void luv_cleanup_req(lua_State* L, luv_req_t* data) {
   int i;
-  luaL_unref(L, LUA_REGISTRYINDEX, data->req_ref);
-  luaL_unref(L, LUA_REGISTRYINDEX, data->callback_ref);
+  // 只有当引用不是 LUA_NOREF 时才调用 luaL_unref
+  if (data->req_ref != LUA_NOREF) {
+    luaL_unref(L, LUA_REGISTRYINDEX, data->req_ref);
+  }
+  if (data->callback_ref != LUA_NOREF) {
+    luaL_unref(L, LUA_REGISTRYINDEX, data->callback_ref);
+  }
   if (data->data_ref == LUV_REQ_MULTIREF) {
     for (i = 0; ((int*)(data->data))[i] != LUA_NOREF; i++) {
       luaL_unref(L, LUA_REGISTRYINDEX, ((int*)(data->data))[i]);
     }
   }
-  else
+  else if (data->data_ref != LUA_NOREF) {
     luaL_unref(L, LUA_REGISTRYINDEX, data->data_ref);
+  }
   free(data->data);
   free(data);
 }
