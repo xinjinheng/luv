@@ -58,6 +58,12 @@ static int luv_pipe_connect(lua_State* L) {
   int ref = luv_check_continuation(L, 3);
   uv_connect_t* req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
   req->data = luv_setup_req(L, ctx, ref);
+  
+  // 关联请求与句柄
+  luv_set_req_handle((luv_req_t*)req->data, handle);
+  // 设置请求为运行状态
+  luv_set_req_running((luv_req_t*)req->data);
+  
   uv_pipe_connect(req, handle, name, luv_connect_cb);
   return 1;
 }
@@ -98,6 +104,12 @@ static int luv_pipe_connect2(lua_State* L) {
   int ref = luv_check_continuation(L, 4);
   uv_connect_t* req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
   req->data = luv_setup_req(L, ctx, ref);
+  
+  // 关联请求与句柄
+  luv_set_req_handle((luv_req_t*)req->data, handle);
+  // 设置请求为运行状态
+  luv_set_req_running((luv_req_t*)req->data);
+  
   int ret = uv_pipe_connect2(req, handle, name, namelen, flags, luv_connect_cb);
   if (ret < 0) {
     luv_cleanup_req(L, (luv_req_t*)req->data);

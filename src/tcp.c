@@ -193,6 +193,12 @@ static int luv_tcp_connect(lua_State* L) {
 
   req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
   req->data = luv_setup_req(L, lhandle->ctx, ref);
+  
+  // 关联请求与句柄
+  luv_set_req_handle((luv_req_t*)req->data, handle);
+  // 设置请求为运行状态
+  luv_set_req_running((luv_req_t*)req->data);
+  
   ret = uv_tcp_connect(req, handle, (struct sockaddr*)&addr, luv_connect_cb);
   if (ret < 0) {
     luv_cleanup_req(L, (luv_req_t*)req->data);

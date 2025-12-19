@@ -53,6 +53,8 @@ static luv_handle_t* luv_setup_handle(lua_State* L, luv_ctx_t* ctx) {
   data->ctx = ctx;
   data->extra = NULL;
   data->extra_gc = NULL;
+  data->status = LUV_HANDLE_INITIALIZED; /* 设置初始状态为已初始化 */
+  data->requests = NULL; /* 初始化关联请求链表为空 */
 
   // record data in ht_ref
   lua_rawgeti(L, LUA_REGISTRYINDEX, ctx->ht_ref);
@@ -92,28 +94,101 @@ static int luv_traceback (lua_State *L) {
 }
 
 static void luv_call_callback(lua_State* L, luv_handle_t* data, luv_callback_id id, int nargs) {
+  // 检查数据结构是否有效，防止访问已回收对象
+  if (!data) {
+    lua_pop(L, nargs);
+    return;
+  }
+  
+  // 检查句柄状态，已关闭或释放的句柄不再处理回调
+  if (data->status == LUV_HANDLE_CLOSED || data->status == LUV_HANDLE_CLOSING) {
+    lua_pop(L, nargs);
+    return;
+  }
+  
   luv_ctx_t* ctx = data->ctx;
   int ref = data->callbacks[id];
+  
   if (ref == LUA_NOREF) {
     lua_pop(L, nargs);
+    return;
   }
-  else {
-    // Get the callback
-    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
-    // And insert it before the args if there are any.
-    if (nargs) {
-      lua_insert(L, -1 - nargs);
-    }
-
-    ctx->cb_pcall(L, nargs, 0, 0);
+  
+  // 获取回调函数
+  lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+  
+  // 验证回调函数是否仍然有效
+  if (!lua_isfunction(L, -1) && !luv_is_callable(L, -1)) {
+    // 回调不再有效，清理并返回
+    lua_pop(L, nargs + 1); // 弹出无效回调和参数
+    return;
   }
+  
+  // 将回调函数移动到参数前面
+  if (nargs) {
+    lua_insert(L, -1 - nargs);
+  }
+  
+  // 使用受保护的调用执行回调，并确保错误不会中断整个事件循环
+  ctx->cb_pcall(L, nargs, 0, LUVF_CALLBACK_NOEXIT);
 }
 
 static void luv_unref_handle(lua_State* L, luv_handle_t* data) {
+  if (!data) return;
+  
+  // 设置句柄状态为关闭中
+  data->status = LUV_HANDLE_CLOSING;
+  
+  // 清理所有关联的请求
+  luv_req_node_t* current = data->requests;
+  luv_req_node_t* next;
+  while (current) {
+    next = current->next;
+    // 标记关联的请求为取消状态
+    ((luv_req_t*)current->req)->status = LUV_REQ_CANCELED;
+    free(current);
+    current = next;
+  }
+  data->requests = NULL;
+  
+  // 设置句柄状态为已关闭
+  data->status = LUV_HANDLE_CLOSED;
+  
+  // 清理引用
   luaL_unref(L, LUA_REGISTRYINDEX, data->ref);
   data->ref = LUA_NOREF;
   luaL_unref(L, LUA_REGISTRYINDEX, data->callbacks[0]);
   luaL_unref(L, LUA_REGISTRYINDEX, data->callbacks[1]);
+}
+
+/* 将请求关联到句柄 */
+static int luv_associate_req_with_handle(luv_handle_t* handle_data, void* req) {
+  if (!handle_data || !req) return 0;
+  
+  luv_req_node_t* node = (luv_req_node_t*)malloc(sizeof(luv_req_node_t));
+  if (!node) return 0; /* 内存分配失败，返回0表示失败 */
+  
+  node->req = req;
+  node->next = handle_data->requests;
+  handle_data->requests = node;
+  
+  return 1; /* 关联成功，返回1 */
+}
+
+/* 从句柄中移除关联的请求 */
+static void luv_disassociate_req_from_handle(luv_handle_t* handle_data, void* req) {
+  if (!handle_data || !req) return;
+  
+  luv_req_node_t** current = &handle_data->requests;
+  while (*current) {
+    if ((*current)->req == req) {
+      luv_req_node_t* temp = *current;
+      *current = temp->next;
+      free(temp);
+      break;
+    }
+    current = &(*current)->next;
+  }
 }
 
 static void luv_find_handle(lua_State* L, luv_handle_t* data) {
